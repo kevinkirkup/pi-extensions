@@ -7,7 +7,13 @@
  * Proves: an approved peer keeps its `accepted` admission state and its reverse
  * channel reopens with no manual re-approval.
  *
- * Run: AGW_DATA_DIR=<gw data dir> npx tsx itk/reload-live.ts <gatewayUrl> <gatewayToken> <adminPassword>
+ * Run: AGW_DATA_DIR=<gw data dir> E2E_GW_LOG=<gw stdout log> \
+ *        npx tsx itk/reload-live.ts <gatewayUrl> <gatewayToken> <adminPassword>
+ *
+ * Both env vars are REQUIRED: AGW_DATA_DIR locates the switchboard's state.json
+ * (admission state), E2E_GW_LOG its stdout (counts `channel open: <peer>` lines
+ * for the channel-reopen assertion). Missing either aborts up front — guessing
+ * a default would report a false FAIL with the fix in place.
  */
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -16,6 +22,19 @@ import * as path from "node:path";
 const [, , GW_URL, GW_TOKEN, ADMIN_PW] = process.argv;
 const GW = GW_URL!.replace(/\/+$/, "");
 const PEER = `e2e-reload-${process.pid}`;
+
+// Fail fast: the channel-reopen leg is unmeasurable without the gateway log, and
+// admission state needs its data dir. A silent 0 here reads as "NOT reopened"
+// and reports a false FAIL against a working fix.
+const GW_DATA_DIR = process.env.AGW_DATA_DIR;
+const GW_LOG = process.env.E2E_GW_LOG;
+for (const [name, val, hint] of [
+  ["AGW_DATA_DIR", GW_DATA_DIR, "the switchboard's AGW_DATA_DIR (holds state.json)"],
+  ["E2E_GW_LOG", GW_LOG, "the switchboard's stdout log (counts `channel open:` lines)"],
+] as const) {
+  if (!val) throw new Error(`${name} is required — point it at ${hint}`);
+  if (!fs.existsSync(val)) throw new Error(`${name}=${val} does not exist`);
+}
 
 const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-a2a-live-"));
 process.env.PI_CODING_AGENT_DIR = agentDir;
@@ -104,7 +123,7 @@ async function adminCookie(): Promise<string> {
  *  — no admin login, so the 5/min login limiter and the 20/min /register budget
  *  are never contended. Pending peers are invisible in agent.json (accepted only). */
 async function state(): Promise<string> {
-  const file = path.join(process.env.AGW_DATA_DIR!, "state.json");
+  const file = path.join(GW_DATA_DIR!, "state.json");
   const j: any = JSON.parse(fs.readFileSync(file, "utf8"));
   const mine = (j.peers ?? []).find((p: any) => String(p.name).startsWith(PEER));
   return mine ? `${mine.name}: ${mine.state}` : "ABSENT";
@@ -121,15 +140,11 @@ async function until(label: string, pred: (s: string) => boolean, ms = 25000): P
   throw new Error(`${label} timed out; last=${last}`);
 }
 
+const readLog = () => fs.readFileSync(GW_LOG!, "utf8");
+
 /** Count OUR peer's reverse-channel opens in the switchboard log. */
-const channelOpens = () => {
-  const f = process.env.E2E_GW_LOG;
-  if (!f) return 0;
-  return fs
-    .readFileSync(f, "utf8")
-    .split("\n")
-    .filter((l) => l.includes(`channel open: ${PEER}`)).length;
-};
+const channelOpens = () =>
+  readLog().split("\n").filter((l) => l.includes(`channel open: ${PEER}`)).length;
 
 // 1 ── register
 const s1 = await until("registration", (s) => s !== "ABSENT");
