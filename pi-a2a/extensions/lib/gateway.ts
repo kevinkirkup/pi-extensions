@@ -622,7 +622,7 @@ export class GatewayUpstream {
   }
 
   /** DELETE /register?name=... Best-effort; no throw. Clears the overlay. */
-  async stop(): Promise<void> {
+  async stop(opts: { keepRegistration?: boolean } = {}): Promise<void> {
     this.stopped = true;
     this.epoch += 1; // in-flight register()/refreshPeers() must not resurrect us
     this.epochRef.value = this.epoch; // channel reconnect loops die too
@@ -630,14 +630,19 @@ export class GatewayUpstream {
     this.channel = null;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
-    try {
-      await fetch(this.url(`/register?name=${encodeURIComponent(this.name)}`), {
-        method: "DELETE",
-        headers: { authorization: `Bearer ${this.callerToken ?? this.cfg.token}` },
-        signal: AbortSignal.timeout(DEREG_TIMEOUT_MS),
-      });
-    } catch {
-      /* best-effort — stale entry decays via gateway health probing */
+    // #53: /reload keeps the switchboard entry (and its approval) — the next
+    // session re-attaches via PATCH with the persisted per-peer caller token.
+    // Only an explicit stop deregisters.
+    if (!opts.keepRegistration) {
+      try {
+        await fetch(this.url(`/register?name=${encodeURIComponent(this.name)}`), {
+          method: "DELETE",
+          headers: { authorization: `Bearer ${this.callerToken ?? this.cfg.token}` },
+          signal: AbortSignal.timeout(DEREG_TIMEOUT_MS),
+        });
+      } catch {
+        /* best-effort — stale entry decays via gateway health probing */
+      }
     }
     this.onPeers({});
   }

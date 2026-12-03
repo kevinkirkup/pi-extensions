@@ -935,6 +935,46 @@ describe("gateway peer discovery", () => {
       assert.isFalse(await gw.start("http://127.0.0.1:9911"));
       assert.deepEqual(overlay, {});
     });
+
+    it("stop({ keepRegistration }) sends no DELETE /register; plain stop() still does (#53)", async () => {
+      // /reload must not deregister: the switchboard holds the peer's admission
+      // state, and the rebuilt session re-attaches via PATCH with the persisted
+      // per-peer caller token. An explicit stop still cleans up.
+      const original = globalThis.fetch;
+      const calls: Array<{ method: string; url: string }> = [];
+      globalThis.fetch = (async (url: any, init?: any) => {
+        calls.push({ method: init?.method || "GET", url: String(url) });
+        return makeResp({ status: "updated" }, 200);
+      }) as any;
+      try {
+        const mk = () =>
+          new GatewayUpstream(
+            { url: GW, token: TOKEN, name: "self-1", heartbeatSec: 60, key: "k1", channel: false },
+            () => ({}),
+            () => {},
+            () => {},
+          );
+        const reloaded = mk();
+        assert.isTrue(await reloaded.start("http://127.0.0.1:9911"));
+        await reloaded.stop({ keepRegistration: true });
+        assert.isTrue(reloaded["stopped"], "still torn down locally");
+        assert.deepEqual(
+          calls.filter((c) => c.method === "DELETE"),
+          [],
+          "reload must not deregister: " + calls.map((c) => c.method + " " + c.url).join(", "),
+        );
+
+        calls.length = 0;
+        const explicit = mk();
+        assert.isTrue(await explicit.start("http://127.0.0.1:9911"));
+        await explicit.stop();
+        const del = calls.filter((c) => c.method === "DELETE");
+        assert.lengthOf(del, 1, "explicit stop deregisters");
+        assert.include(del[0]!.url, "/register?name=self-1");
+      } finally {
+        globalThis.fetch = original as any;
+      }
+    });
   });
 
   describe("outbound overlay routing", () => {

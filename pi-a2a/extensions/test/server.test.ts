@@ -1968,6 +1968,32 @@ assert.equal(sendTask(r).status.state, STATE_FAILED);
       assert.ok(!urls.some((u) => u.includes("9922")), "disabled gateway must not be touched");
     });
 
+    it("stop({ keepRegistration: true }) sends no DELETE /register (#53)", async () => {
+      const cfg = DEFAULTS();
+      cfg.discovery.gateway = { enabled: true, url: "http://127.0.0.1:9920", token: "x" };
+      const port = await freePort();
+      cfg.server = { ...cfg.server, port };
+      const realFetch = globalThis.fetch;
+      const calls: Array<{ method: string; url: string }> = [];
+      (globalThis as any).fetch = async (url: any, init?: RequestInit) => {
+        calls.push({ method: init?.method || "GET", url: String(url) });
+        throw new Error("gateway unreachable (stubbed)");
+      };
+      try {
+        const server = new A2AServer({ cfg, cwd: tmpDir(), piDir: tmpDir(), runner: stubRunner("ok") });
+        await server.start();
+        await server.stop({ keepRegistration: true });
+        assert.deepEqual(
+          calls.filter((c) => c.method === "DELETE" && c.url.includes("/register?name=")),
+          [],
+          "reload must not deregister: " + calls.map((c) => c.method + " " + c.url).join(", "),
+        );
+      } finally {
+        (globalThis as any).fetch = realFetch;
+        setGatewayRegistrationName(null);
+      }
+    });
+
     it("mints a per-session upstream_token and accepts it inbound (no explicit upstreamToken)", async () => {
       const cfg = DEFAULTS();
       cfg.discovery.gateway = { enabled: true, url: "http://127.0.0.1:9920", token: "x" };

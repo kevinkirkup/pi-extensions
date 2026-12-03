@@ -794,6 +794,7 @@ export default function a2aExtension(pi: ExtensionAPI): void {
         ctx.ui.notify("Usage: /a2a-discover <url>", "error");
         return;
       }
+      // SAFETY: command/event ctx is the same runtime object as ExtensionContext; only the declared type differs.
       const cfg = cfgFor(ctx as unknown as ExtensionContext);
       ctx.ui.notify(await a2aDiscover({ cfg, url }), "info");
     },
@@ -802,6 +803,7 @@ export default function a2aExtension(pi: ExtensionAPI): void {
   pi.registerCommand("a2a-agents", {
     description: "List configured A2A peers",
     handler: async (_args, ctx) => {
+      // SAFETY: command/event ctx is the same runtime object as ExtensionContext; only the declared type differs.
       const cfg = cfgFor(ctx as unknown as ExtensionContext);
       ctx.ui.notify(
         a2aList({
@@ -822,6 +824,7 @@ export default function a2aExtension(pi: ExtensionAPI): void {
       // lastA2aCtx is undefined until the first session_start (e.g. hot-reload);
       // cfgFor(undefined) would throw.
       if (!lastA2aCtx) return null;
+      // SAFETY: command/event ctx is the same runtime object as ExtensionContext; only the declared type differs.
       const cfg = cfgFor(lastA2aCtx as unknown as ExtensionContext);
       const peers = listPeers({ cfg, piDir: piDir(), mdnsPeers: server?.discoveredMdnsPeers ?? [], selfUrl: server?.url ?? "", gatewayPeers: getGatewayPeers() });
       const q = prefix.trim().toLowerCase();
@@ -838,6 +841,7 @@ export default function a2aExtension(pi: ExtensionAPI): void {
         ctx.ui.notify("Usage: /a2a-send <agent> <message>", "error");
         return;
       }
+      // SAFETY: command/event ctx is the same runtime object as ExtensionContext; only the declared type differs.
       const cfg = cfgFor(ctx as unknown as ExtensionContext);
       const discoveredPeers = listPeers({ cfg, piDir: piDir(), mdnsPeers: server?.discoveredMdnsPeers ?? [], selfUrl: server?.url ?? "", gatewayPeers: getGatewayPeers() });
       ctx.ui.notify(await a2aCall({ cfg, piDir: piDir(), agent, message, discoveredPeers }), "info");
@@ -857,6 +861,7 @@ export default function a2aExtension(pi: ExtensionAPI): void {
         ctx.ui.notify("Usage: /a2a-broadcast <msg> --agents a,b,c", "error");
         return;
       }
+      // SAFETY: command/event ctx is the same runtime object as ExtensionContext; only the declared type differs.
       const cfg = cfgFor(ctx as unknown as ExtensionContext);
       const discoveredPeers = listPeers({ cfg, piDir: piDir(), mdnsPeers: server?.discoveredMdnsPeers ?? [], selfUrl: server?.url ?? "", gatewayPeers: getGatewayPeers() });
       const results = await Promise.all(
@@ -869,6 +874,7 @@ export default function a2aExtension(pi: ExtensionAPI): void {
   pi.registerCommand("a2a-status", {
     description: "Show A2A metrics and server status",
     handler: async (_args, ctx) => {
+      // SAFETY: command/event ctx is the same runtime object as ExtensionContext; only the declared type differs.
       const cfg = cfgFor(ctx as unknown as ExtensionContext);
       const m = metrics.snapshot();
       const lines = [
@@ -885,6 +891,7 @@ export default function a2aExtension(pi: ExtensionAPI): void {
   pi.registerCommand("a2a-config", {
     description: "Configure A2A interactively (TUI) or show config",
     handler: async (args, ctx) => {
+      // SAFETY: command/event ctx is the same runtime object as ExtensionContext; only the declared type differs.
       const ectx = ctx as unknown as ExtensionContext;
       const cfg = cfgFor(ectx);
       const sub = String(args ?? "").trim().toLowerCase();
@@ -1103,6 +1110,7 @@ export default function a2aExtension(pi: ExtensionAPI): void {
     },
     handler: async (args, ctx) => {
       const sub = String(args ?? "").trim().toLowerCase();
+      // SAFETY: command/event ctx is the same runtime object as ExtensionContext; only the declared type differs.
       const ectx = ctx as unknown as ExtensionContext;
       const cfg = cfgFor(ectx);
       if (sub === "start") {
@@ -1157,6 +1165,7 @@ export default function a2aExtension(pi: ExtensionAPI): void {
   pi.registerCommand("a2a-peers", {
     description: "List discoverable A2A peers (local registry + mDNS + configured + gateway)",
     handler: async (_args, ctx) => {
+      // SAFETY: command/event ctx is the same runtime object as ExtensionContext; only the declared type differs.
       const cfg = cfgFor(ctx as unknown as ExtensionContext);
       const peers = listPeers({ cfg, piDir: piDir(), mdnsPeers: server?.discoveredMdnsPeers ?? [], selfUrl: server?.url ?? "", gatewayPeers: getGatewayPeers() });
       ctx.ui.notify(formatPeers(peers), "info");
@@ -1242,7 +1251,7 @@ export default function a2aExtension(pi: ExtensionAPI): void {
     }
   });
 
-  pi.on("session_shutdown", async (_event, ctx) => {
+  pi.on("session_shutdown", async (event, ctx) => {
     // Only the HOST session owns the inbound server. Child sessions share
     // this cached extension factory (the loader caches it per process), so
     // the session_shutdown makeSessionRunner now emits for each child would
@@ -1253,7 +1262,12 @@ export default function a2aExtension(pi: ExtensionAPI): void {
     if (!ctx.hasUI && ctx.mode !== "json") return;
     if (server) {
       try {
-        await server.stop();
+        // #53: /reload keeps the switchboard registration — the same peer name
+        // re-registers from the rebuilt session with its persisted per-peer
+        // caller token (PATCH), so the operator's approval survives and the
+        // reverse channel reopens without a second approval. Quit/new/resume/
+        // fork (and every explicit stop) still deregister.
+        await server.stop({ keepRegistration: event.reason === "reload" });
       } catch {
         /* best-effort */
       }

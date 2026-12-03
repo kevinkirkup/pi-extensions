@@ -1,11 +1,29 @@
 # Changelog
 
-## [0.9.1] - 2026-12-03
+## [0.9.2] - 2026-12-03
 
 ### Added
 
 - **Token fields accept `!command` and `$VAR` references (#50).** Same syntax as pi core's `apiKey` / `auth.json` `key`, so tokens can come from the macOS Keychain, a password manager CLI, or the environment instead of plaintext in `settings.json`. Covers `peers.*.auth.token` (previously settings-only, with no env fallback), `server.sharedToken`, `server.peerTokens` values, and gateway `token` / `upstreamToken`. Values from a repo-controlled `.pi/settings.json` are never resolved. `/a2a-config` saves keep the reference instead of writing the resolved secret. Peers from a repo `.pi/settings.json` are never persisted to operator settings on `/a2a-config` save (a toast warns when an edit to such a peer is dropped). `$VAR` also resolves from `.env.local` files, not just the process environment.
 - **Compatibility:** a literal token that starts with `!` or contains `$` followed by a letter, `_`, `{`, `$`, or `!` is now interpreted. Escape with `$$` / `$!`. Typical hex/base64 tokens are unaffected.
+
+## [0.9.1]
+
+### Fixed
+
+- **`/reload` deregistered an approved switchboard peer, forcing re-approval**
+  ([#53](https://github.com/bacnh85/pi-extensions/issues/53)). `session_shutdown`
+  called `server.stop()` unconditionally, and the stop path always sent
+  `DELETE /register` — which removes the peer's admission state from the
+  switchboard. The rebuilt session then registered from scratch as `pending`,
+  and the reverse channel failed with `channel open failed: HTTP 403` until an
+  operator approved it again. `session_shutdown` now passes
+  `keepRegistration: event.reason === "reload"`: the listener, reverse stream,
+  and heartbeat are torn down exactly as before, but the switchboard entry (and
+  its approval) survives, and the next session re-attaches with its persisted
+  per-peer caller token via `PATCH /register`. Explicit shutdowns
+  (`quit`/`new`/`resume`/`fork`), `/a2a-server stop`, and config-panel restarts
+  still deregister.
 
 ## [0.9.0] - 2026-10-19
 
