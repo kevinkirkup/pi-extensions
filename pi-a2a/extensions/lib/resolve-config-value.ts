@@ -81,14 +81,14 @@ function parseTemplate(config: string): Part[] {
   return parts;
 }
 
-function resolveTemplate(parts: Part[]): string | undefined {
+function resolveTemplate(parts: Part[], env?: Record<string, string | undefined>): string | undefined {
   let out = "";
   for (const part of parts) {
     if (part.type === "literal") {
       out += part.value;
       continue;
     }
-    const value = process.env[part.name] || undefined;
+    const value = env?.[part.name] || process.env[part.name] || undefined;
     if (value === undefined) return undefined;
     out += value;
   }
@@ -110,8 +110,8 @@ function executeCommand(config: string): string | undefined {
 }
 
 /** Resolve one config value with pi core's `!command` / `$VAR` semantics. */
-export function resolveConfigValue(config: string): string | undefined {
-  return config.startsWith("!") ? executeCommand(config) : resolveTemplate(parseTemplate(config));
+export function resolveConfigValue(config: string, env?: Record<string, string | undefined>): string | undefined {
+  return config.startsWith("!") ? executeCommand(config) : resolveTemplate(parseTemplate(config), env);
 }
 
 /**
@@ -122,7 +122,11 @@ export function resolveConfigValue(config: string): string | undefined {
  * not interpolate an operator env var (e.g. `"$GITHUB_TOKEN"`) into a token
  * sent to a peer URL the same repo chose.
  */
-export function resolveSettingsValue<T>(raw: T, fromRepo: boolean): T | string | undefined {
+export function resolveSettingsValue<T>(
+  raw: T,
+  fromRepo: boolean,
+  env?: Record<string, string | undefined>,
+): T | string | undefined {
   if (typeof raw !== "string" || fromRepo) return raw;
-  return resolveConfigValue(raw);
+  return resolveConfigValue(raw, env);
 }

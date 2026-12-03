@@ -459,7 +459,7 @@ export function loadConfig(opts: {
       url: String(entry.url || ""),
       auth: {
         type: (entry.auth?.type as PeerAuth["type"]) || "none",
-        token: resolveSettingsValue(entry.auth?.token, settingsFromRepo) as string | undefined,
+        token: resolveSettingsValue(entry.auth?.token, settingsFromRepo, env) as string | undefined,
       },
       timeout: num(entry.timeout, DEFAULTS.timeouts.send / 1000) * 1000,
       capabilities: Array.isArray(entry.capabilities) ? entry.capabilities.map(String) : [],
@@ -481,13 +481,13 @@ export function loadConfig(opts: {
   cfg.server.asyncTimeoutSec = num(srv.asyncTimeoutSec ?? env.A2A_ASYNC_TIMEOUT, DEFAULTS.server.asyncTimeoutSec);
   cfg.server.agentName = String(srv.agentName ?? env.A2A_AGENT_NAME ?? "");
   cfg.server.publicUrl = String(srv.publicUrl ?? env.A2A_PUBLIC_URL ?? "");
-  cfg.server.sharedToken = String(resolveSettingsValue(srv.sharedToken, settingsFromRepo) ?? env.A2A_BEARER_TOKEN ?? "");
+  cfg.server.sharedToken = String(resolveSettingsValue(srv.sharedToken, settingsFromRepo, env) ?? env.A2A_BEARER_TOKEN ?? "");
   // Object form (README-documented: `"peerTokens": { "alice": "tok-a" }`) —
   // keep only string-valued entries. String + env paths unchanged.
   cfg.server.peerTokens =
     srv.peerTokens && typeof srv.peerTokens === "object"
       ? Object.entries(srv.peerTokens)
-          .map(([k, v]) => [k, resolveSettingsValue(v, settingsFromRepo)] as const)
+          .map(([k, v]) => [k, resolveSettingsValue(v, settingsFromRepo, env)] as const)
           .filter(([, v]) => typeof v === "string" && v)
           .reduce<Record<string, string>>((m, [k, v]) => ((m[k] = v as string), m), {})
       : parsePeerTokens(
@@ -540,8 +540,8 @@ export function loadConfig(opts: {
   // no explicit value (backward compat with the pre-0.5.0 implicit activation).
   const dg = (d.gateway && typeof d.gateway === "object" ? d.gateway : {}) as Record<string, unknown>;
   const gwUrl = String(dg.url ?? env.A2A_GATEWAY_URL ?? "");
-  const gwToken = String(resolveSettingsValue(dg.token, settingsFromRepo) ?? env.A2A_GATEWAY_TOKEN ?? "");
-  const gwUpstream = resolveSettingsValue(dg.upstreamToken, settingsFromRepo);
+  const gwToken = String(resolveSettingsValue(dg.token, settingsFromRepo, env) ?? env.A2A_GATEWAY_TOKEN ?? "");
+  const gwUpstream = resolveSettingsValue(dg.upstreamToken, settingsFromRepo, env);
   const hasSettingsGateway = Object.keys(dg).length > 0;
   const gwEnabled =
     dg.enabled !== undefined
@@ -569,8 +569,8 @@ export function loadConfig(opts: {
     if (!raw || typeof raw !== "object") continue;
     const g = raw as Record<string, unknown>;
     const u = String(g.url ?? "");
-    const t = String(resolveSettingsValue(g.token, settingsFromRepo) ?? "");
-    const up = resolveSettingsValue(g.upstreamToken, settingsFromRepo);
+    const t = String(resolveSettingsValue(g.token, settingsFromRepo, env) ?? "");
+    const up = resolveSettingsValue(g.upstreamToken, settingsFromRepo, env);
     const enabled = g.enabled !== undefined ? bool(g.enabled, true) : Boolean(u && t);
     gateways[key] = {
       enabled,
@@ -848,6 +848,11 @@ let repoPeerUrls = new Set<string>();
  * not copy these into the operator's trusted settings (their literal
  * `!command` / `$VAR` auth would then be resolved on a later load). */
 let repoPeerNames = new Set<string>();
+
+/** True when `name` was loaded from a repo-controlled settings file (panel edits to it cannot be persisted). */
+export function isRepoPeer(name: string): boolean {
+  return repoPeerNames.has(name);
+}
 
 /** Raw (unvalidated) peer entry as read from settings.json. */
 interface RawPeer {

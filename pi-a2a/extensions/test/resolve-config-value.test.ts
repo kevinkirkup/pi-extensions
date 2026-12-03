@@ -197,6 +197,17 @@ describe("resolve-config-value (#50)", () => {
         assert.deepEqual(a2a.peers.work, opPeer);
       });
     });
+    it("resolves $VAR from .env.local layering, not just process.env", () => {
+      withIsolatedPiDir((dir) => {
+        delete process.env.A2A_TEST_DOTENV;
+        fs.writeFileSync(path.join(dir, ".env.local"), "A2A_TEST_DOTENV=dotenv-secret\n");
+        writeOperatorSettings(dir, {
+          peers: { p: { url: "http://127.0.0.1:9901", auth: { type: "bearer", token: "$A2A_TEST_DOTENV" } } },
+        });
+        const cfg = loadConfig({ cwd: dir });
+        assert.equal(cfg.peers.p!.auth.token, "dotenv-secret");
+      });
+    });
   });
 
   describe("loadConfig unresolvable references", () => {
