@@ -629,14 +629,14 @@ export class A2AServer {
     }
   }
 
-  private async stopGatewayUpstream(): Promise<void> {
+  private async stopGatewayUpstream(keepRegistration = false): Promise<void> {
     if (this.gatewayUpstreams.size === 0) return;
     const upstreams = [...this.gatewayUpstreams.entries()];
     this.gatewayUpstreams.clear();
     // Parallel stop: each upstream's DELETE is bounded (DEREG_TIMEOUT_MS) but
     // sequential stops made /reload and session_shutdown wait N×timeout.
     await Promise.all(upstreams.map(([key, upstream]) =>
-      upstream.stop().finally(() => setGatewayRegistrationName(null, key)),
+      upstream.stop({ keepRegistration }).finally(() => setGatewayRegistrationName(null, key)),
     ));
   }
 
@@ -722,7 +722,11 @@ export class A2AServer {
       : new Error("A2A server: no free port available");
   }
 
-  async stop(): Promise<void> {
+  /** Tear the session's inbound serving down. `keepRegistration` (#53) skips
+   *  switchboard deregistration so an approved peer keeps its admission state
+   *  across a /reload — the rebuilt session re-attaches via PATCH with the
+   *  persisted per-peer caller token. */
+  async stop(opts: { keepRegistration?: boolean } = {}): Promise<void> {
     if (!this.http) return;
     // Abort all running tasks so their runners stop promptly.
     for (const st of this.store.list()) {
@@ -742,7 +746,7 @@ export class A2AServer {
     });
     this.http = null;
     this.boundPort = null;
-    await this.stopGatewayUpstream();
+    await this.stopGatewayUpstream(opts.keepRegistration);
     await this.stopDiscovery();
   }
 

@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.9.1]
+
+### Fixed
+
+- **`/reload` deregistered an approved switchboard peer, forcing re-approval**
+  ([#53](https://github.com/bacnh85/pi-extensions/issues/53)). `session_shutdown`
+  called `server.stop()` unconditionally, and the stop path always sent
+  `DELETE /register` — which removes the peer's admission state from the
+  switchboard. The rebuilt session then registered from scratch as `pending`,
+  and the reverse channel failed with `channel open failed: HTTP 403` until an
+  operator approved it again. `session_shutdown` now passes
+  `keepRegistration: event.reason === "reload"`: the listener, reverse stream,
+  and heartbeat are torn down exactly as before, but the switchboard entry (and
+  its approval) survives, and the next session re-attaches with its persisted
+  per-peer caller token via `PATCH /register`. Explicit shutdowns
+  (`quit`/`new`/`resume`/`fork`), `/a2a-server stop`, and config-panel restarts
+  still deregister.
+
 ## [0.9.0] - 2026-10-19
 
 Validated against the A2A Integration Test Kit ([a2a-itk](https://github.com/a2aproject/a2a-itk)):

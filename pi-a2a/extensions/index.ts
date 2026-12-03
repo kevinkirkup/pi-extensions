@@ -1233,7 +1233,7 @@ export default function a2aExtension(pi: ExtensionAPI): void {
     }
   });
 
-  pi.on("session_shutdown", async (_event, ctx) => {
+  pi.on("session_shutdown", async (event, ctx) => {
     // Only the HOST session owns the inbound server. Child sessions share
     // this cached extension factory (the loader caches it per process), so
     // the session_shutdown makeSessionRunner now emits for each child would
@@ -1244,7 +1244,12 @@ export default function a2aExtension(pi: ExtensionAPI): void {
     if (!ctx.hasUI && ctx.mode !== "json") return;
     if (server) {
       try {
-        await server.stop();
+        // #53: /reload keeps the switchboard registration — the same peer name
+        // re-registers from the rebuilt session with its persisted per-peer
+        // caller token (PATCH), so the operator's approval survives and the
+        // reverse channel reopens without a second approval. Quit/new/resume/
+        // fork (and every explicit stop) still deregister.
+        await server.stop({ keepRegistration: event.reason === "reload" });
       } catch {
         /* best-effort */
       }
