@@ -37,6 +37,14 @@ for (const [name, val, hint] of [
 }
 
 const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-a2a-live-"));
+// One dir per run; sweep it on exit so repeated runs don't litter the tmp dir.
+process.on("exit", () => {
+  try {
+    fs.rmSync(agentDir, { recursive: true, force: true });
+  } catch {
+    /* best-effort */
+  }
+});
 process.env.PI_CODING_AGENT_DIR = agentDir;
 process.env.A2A_SERVER_ENABLED = "true";
 process.env.A2A_PORT = "0"; // ephemeral: the reload re-binds a different port (PATCH re-sends url)
